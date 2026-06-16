@@ -1,0 +1,6 @@
+# Maverick Clipping Tool — Requirements
+ffmpeg-python>=0.2.0
+yt-dlp>=2024.4.9
+openai-whisper>=20231117
+moviepy>=1.0.3
+numpy>=1.26.0

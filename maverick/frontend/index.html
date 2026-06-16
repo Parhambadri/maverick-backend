@@ -1,0 +1,1606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MAVERICK — AI Command Interface</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600&display=swap" rel="stylesheet">
+  <style>
+    /* ============================================================
+       DESIGN TOKENS — CIA / military terminal aesthetic
+       Deep black, neon electric blue, tactical amber accents
+       ============================================================ */
+    :root {
+      --black:       #000000;
+      --surface:     #050b12;
+      --surface2:    #0a1520;
+      --surface3:    #0d1f30;
+      --neon-blue:   #00d4ff;
+      --neon-dim:    #0088aa;
+      --neon-glow:   rgba(0,212,255,0.15);
+      --neon-strong: rgba(0,212,255,0.4);
+      --amber:       #ffaa00;
+      --amber-dim:   #aa6600;
+      --red-alert:   #ff2244;
+      --text:        #c8e8f0;
+      --text-dim:    #5a8090;
+      --text-muted:  #2a4050;
+      --border:      rgba(0,212,255,0.2);
+      --border-glow: rgba(0,212,255,0.6);
+      --font-mono:   'Share Tech Mono', monospace;
+      --font-title:  'Orbitron', monospace;
+      --font-ui:     'Rajdhani', sans-serif;
+      --radar-green: #00ff88;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--black);
+      color: var(--text);
+      font-family: var(--font-ui);
+      overflow: hidden;
+    }
+
+    /* ============================================================
+       SCANLINE OVERLAY (CRT effect)
+       ============================================================ */
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.04) 2px,
+        rgba(0,0,0,0.04) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ============================================================
+       LAYOUT — 3-column flex
+       [CHAT PANEL] [MAIN DISPLAY] [RADAR + CONTROLS]
+       ============================================================ */
+    #app {
+      display: grid;
+      grid-template-columns: 320px 1fr 280px;
+      grid-template-rows: 56px 1fr 160px;
+      grid-template-areas:
+        "header header header"
+        "chat   main   sidebar"
+        "chat   sub    sidebar";
+      height: 100vh;
+      gap: 0;
+    }
+
+    @media (max-width: 900px) {
+      #app {
+        grid-template-columns: 1fr;
+        grid-template-rows: 48px 1fr 200px 160px auto;
+        grid-template-areas:
+          "header"
+          "main"
+          "sub"
+          "sidebar"
+          "chat";
+        overflow-y: auto;
+        overflow-x: hidden;
+        height: 100dvh;
+      }
+    }
+
+    /* ============================================================
+       HEADER BAR
+       ============================================================ */
+    #header {
+      grid-area: header;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: relative;
+      z-index: 100;
+    }
+
+    #header::after {
+      content: "";
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--neon-blue), transparent);
+      animation: scanH 4s linear infinite;
+    }
+
+    @keyframes scanH {
+      0%   { transform: scaleX(0) translateX(-200%); }
+      100% { transform: scaleX(1) translateX(0%); }
+    }
+
+    .header-logo {
+      font-family: var(--font-title);
+      font-size: 1.3rem;
+      font-weight: 900;
+      color: var(--neon-blue);
+      text-shadow: 0 0 16px var(--neon-blue), 0 0 40px var(--neon-dim);
+      letter-spacing: 0.15em;
+    }
+
+    .header-logo span {
+      color: var(--amber);
+      text-shadow: 0 0 12px var(--amber);
+    }
+
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--text-dim);
+    }
+
+    .status-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--radar-green);
+      box-shadow: 0 0 8px var(--radar-green);
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+
+    #clock {
+      color: var(--amber);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+    }
+
+    /* ============================================================
+       CHAT PANEL (left column)
+       ============================================================ */
+    #chat-panel {
+      grid-area: chat;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      position: relative;
+    }
+
+    .panel-label {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      color: var(--neon-blue);
+      letter-spacing: 0.2em;
+      padding: 10px 14px 6px;
+      border-bottom: 1px solid var(--border);
+      text-transform: uppercase;
+      opacity: 0.7;
+    }
+
+    #chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--neon-dim) transparent;
+    }
+
+    .msg {
+      padding: 10px 12px;
+      border-radius: 4px;
+      font-family: var(--font-ui);
+      font-size: 0.85rem;
+      line-height: 1.5;
+      max-width: 96%;
+      position: relative;
+      animation: fadeUp 0.25s ease;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .msg-user {
+      background: var(--surface3);
+      border-left: 2px solid var(--amber);
+      color: var(--text);
+      align-self: flex-end;
+      text-align: right;
+    }
+
+    .msg-user::before {
+      content: "YOU";
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.55rem;
+      color: var(--amber);
+      margin-bottom: 4px;
+      letter-spacing: 0.15em;
+    }
+
+    .msg-ai {
+      background: rgba(0,212,255,0.05);
+      border-left: 2px solid var(--neon-blue);
+      border: 1px solid var(--border);
+      color: var(--text);
+      align-self: flex-start;
+    }
+
+    .msg-ai::before {
+      content: "MAVERICK";
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.55rem;
+      color: var(--neon-blue);
+      margin-bottom: 4px;
+      letter-spacing: 0.15em;
+    }
+
+    /* Chat input */
+    #chat-input-area {
+      padding: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      background: var(--surface2);
+    }
+
+    #chat-input {
+      flex: 1;
+      background: var(--surface3);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      padding: 8px 12px;
+      border-radius: 3px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    #chat-input:focus {
+      border-color: var(--neon-blue);
+      box-shadow: 0 0 8px var(--neon-glow);
+    }
+
+    #chat-input::placeholder { color: var(--text-muted); }
+
+    .btn {
+      background: transparent;
+      border: 1px solid var(--neon-blue);
+      color: var(--neon-blue);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      padding: 8px 12px;
+      cursor: pointer;
+      border-radius: 3px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      transition: all 0.2s;
+    }
+
+    .btn:hover {
+      background: var(--neon-glow);
+      box-shadow: 0 0 12px var(--neon-strong);
+    }
+
+    .btn-amber {
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+
+    .btn-amber:hover {
+      background: rgba(255,170,0,0.1);
+      box-shadow: 0 0 12px rgba(255,170,0,0.4);
+    }
+
+    /* ============================================================
+       MAIN DISPLAY (center)
+       ============================================================ */
+    #main-display {
+      grid-area: main;
+      background: var(--surface);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Tactical grid background */
+    #main-display::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 40px 40px;
+      opacity: 0.3;
+    }
+
+    /* Corner decorations */
+    .corner {
+      position: absolute;
+      width: 24px; height: 24px;
+      border-color: var(--neon-blue);
+      border-style: solid;
+      opacity: 0.6;
+    }
+    .corner-tl { top: 12px; left: 12px; border-width: 2px 0 0 2px; }
+    .corner-tr { top: 12px; right: 12px; border-width: 2px 2px 0 0; }
+    .corner-bl { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
+    .corner-br { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
+
+    #display-content {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    #display-image {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: none;
+      border: 1px solid var(--border);
+      box-shadow: 0 0 40px var(--neon-glow);
+    }
+
+    #standby-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      text-align: center;
+    }
+
+    .maverick-logo-large {
+      font-family: var(--font-title);
+      font-size: clamp(2rem, 5vw, 4rem);
+      font-weight: 900;
+      color: transparent;
+      background: linear-gradient(135deg, var(--neon-blue) 0%, #0060ff 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      text-shadow: none;
+      filter: drop-shadow(0 0 20px var(--neon-blue));
+      letter-spacing: 0.2em;
+      animation: glowPulse 3s ease-in-out infinite;
+    }
+
+    @keyframes glowPulse {
+      0%, 100% { filter: drop-shadow(0 0 20px var(--neon-blue)); }
+      50%       { filter: drop-shadow(0 0 40px var(--neon-blue)) drop-shadow(0 0 80px var(--neon-dim)); }
+    }
+
+    .standby-sub {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-dim);
+      letter-spacing: 0.25em;
+      animation: blink 1.2s step-end infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0; }
+    }
+
+    /* Thinking animation */
+    #thinking-overlay {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      background: rgba(0,10,20,0.7);
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    #thinking-overlay.active { display: flex; }
+
+    .thinking-ring {
+      width: 60px; height: 60px;
+      border: 2px solid var(--border);
+      border-top-color: var(--neon-blue);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .thinking-label {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--neon-blue);
+      letter-spacing: 0.2em;
+    }
+
+    /* ============================================================
+       SUBTITLE BAR (movie-style)
+       ============================================================ */
+    #subtitle-bar {
+      grid-area: sub;
+      background: linear-gradient(0deg, rgba(0,0,0,0.95), var(--surface));
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px 40px;
+      position: relative;
+      min-height: 120px;
+    }
+
+    #subtitle-text {
+      font-family: var(--font-ui);
+      font-size: clamp(1rem, 2.5vw, 1.4rem);
+      font-weight: 600;
+      color: #ffffff;
+      text-shadow:
+        0 2px 8px #000,
+        0 0 20px rgba(0,212,255,0.3),
+        2px 2px 0 #000,
+        -2px -2px 0 #000;
+      text-align: center;
+      line-height: 1.5;
+      max-width: 800px;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    #subtitle-text.visible { opacity: 1; }
+
+    .subtitle-speaker {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      color: var(--neon-blue);
+      letter-spacing: 0.2em;
+      text-align: center;
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    /* Speaking animation */
+    #speaking-animation {
+      display: none;
+      position: absolute;
+      left: 20px;
+      bottom: 16px;
+      gap: 3px;
+      align-items: flex-end;
+      height: 24px;
+    }
+
+    #speaking-animation.active { display: flex; }
+
+    .wave-bar {
+      width: 4px;
+      background: var(--neon-blue);
+      border-radius: 2px;
+      animation: wave 0.6s ease-in-out infinite;
+    }
+
+    .wave-bar:nth-child(2) { animation-delay: 0.1s; }
+    .wave-bar:nth-child(3) { animation-delay: 0.2s; }
+    .wave-bar:nth-child(4) { animation-delay: 0.3s; }
+    .wave-bar:nth-child(5) { animation-delay: 0.15s; }
+
+    @keyframes wave {
+      0%, 100% { height: 4px; }
+      50%       { height: 20px; }
+    }
+
+    /* ============================================================
+       SIDEBAR (right column)
+       ============================================================ */
+    #sidebar {
+      grid-area: sidebar;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      overflow-y: auto;
+    }
+
+    /* RADAR MINI-MAP */
+    #radar-widget {
+      position: relative;
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    #radar-widget:hover { background: var(--surface2); }
+
+    #radar-canvas {
+      width: 100%;
+      aspect-ratio: 1;
+      background: radial-gradient(circle, #001a08 0%, #000a03 60%, #000 100%);
+      border-radius: 50%;
+      border: 1px solid var(--radar-green);
+      box-shadow: 0 0 20px rgba(0,255,136,0.2), inset 0 0 20px rgba(0,255,136,0.05);
+      display: block;
+    }
+
+    .radar-label {
+      font-family: var(--font-mono);
+      font-size: 0.55rem;
+      color: var(--radar-green);
+      text-align: center;
+      margin-top: 6px;
+      letter-spacing: 0.2em;
+      opacity: 0.7;
+    }
+
+    /* CONTROLS */
+    .sidebar-section {
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sidebar-section .panel-label { padding: 0 0 8px 0; border: none; }
+
+    #mic-btn {
+      width: 100%;
+      padding: 14px;
+      background: rgba(0,212,255,0.05);
+      border: 1px solid var(--neon-blue);
+      border-radius: 4px;
+      color: var(--neon-blue);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      letter-spacing: 0.1em;
+    }
+
+    #mic-btn:hover, #mic-btn.active {
+      background: var(--neon-glow);
+      box-shadow: 0 0 20px var(--neon-strong);
+    }
+
+    #mic-btn.recording {
+      border-color: var(--red-alert);
+      color: var(--red-alert);
+      animation: micPulse 1s ease-in-out infinite;
+    }
+
+    @keyframes micPulse {
+      0%, 100% { box-shadow: 0 0 8px rgba(255,34,68,0.3); }
+      50%       { box-shadow: 0 0 24px rgba(255,34,68,0.7); }
+    }
+
+    .mic-icon {
+      font-size: 1.1rem;
+    }
+
+    /* Quick action buttons */
+    .quick-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .quick-btn {
+      background: var(--surface3);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      padding: 8px 6px;
+      cursor: pointer;
+      border-radius: 3px;
+      text-align: center;
+      transition: all 0.2s;
+      letter-spacing: 0.05em;
+    }
+
+    .quick-btn:hover {
+      border-color: var(--neon-blue);
+      color: var(--neon-blue);
+      background: var(--neon-glow);
+    }
+
+    /* System readout */
+    #system-readout {
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      color: var(--text-muted);
+      line-height: 1.8;
+    }
+
+    #system-readout .val { color: var(--text-dim); }
+
+    /* ============================================================
+       FULLSCREEN RADAR MODAL
+       ============================================================ */
+    #radar-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(0,5,10,0.97);
+      flex-direction: column;
+    }
+
+    #radar-modal.open { display: flex; }
+
+    #radar-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    #radar-modal-header h2 {
+      font-family: var(--font-title);
+      font-size: 0.9rem;
+      color: var(--neon-blue);
+      letter-spacing: 0.15em;
+    }
+
+    #close-radar {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+
+    #close-radar:hover { border-color: var(--red-alert); color: var(--red-alert); }
+
+    #radar-filters {
+      display: flex;
+      gap: 8px;
+      padding: 10px 16px;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .filter-btn {
+      background: var(--surface3);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      padding: 5px 10px;
+      cursor: pointer;
+      border-radius: 2px;
+      transition: all 0.2s;
+    }
+
+    .filter-btn.active, .filter-btn:hover {
+      border-color: var(--neon-blue);
+      color: var(--neon-blue);
+      background: var(--neon-glow);
+    }
+
+    #radar-fullscreen-canvas {
+      flex: 1;
+      width: 100%;
+      background: #000;
+    }
+
+    /* Aircraft detail panel */
+    #aircraft-detail {
+      position: absolute;
+      right: 20px;
+      top: 100px;
+      width: 260px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      box-shadow: 0 0 30px var(--neon-glow);
+      padding: 16px;
+      display: none;
+      z-index: 10;
+    }
+
+    #aircraft-detail.open { display: block; }
+
+    #aircraft-detail h3 {
+      font-family: var(--font-title);
+      font-size: 0.8rem;
+      color: var(--neon-blue);
+      margin-bottom: 12px;
+      letter-spacing: 0.15em;
+    }
+
+    .ac-row {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--text-muted);
+    }
+
+    .ac-row .lbl { color: var(--text-dim); }
+    .ac-row .val { color: var(--neon-blue); }
+
+    /* ============================================================
+       NOTIFICATIONS / ALERTS
+       ============================================================ */
+    #alerts {
+      position: fixed;
+      top: 65px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 500;
+      pointer-events: none;
+    }
+
+    .alert {
+      background: var(--surface2);
+      border-left: 3px solid var(--neon-blue);
+      padding: 8px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--text);
+      animation: slideIn 0.3s ease, fadeOut 0.4s ease 3s forwards;
+      max-width: 260px;
+    }
+
+    .alert.warn { border-left-color: var(--amber); }
+    .alert.error { border-left-color: var(--red-alert); }
+
+    @keyframes slideIn {
+      from { transform: translateX(100%); opacity: 0; }
+      to   { transform: translateX(0); opacity: 1; }
+    }
+
+    @keyframes fadeOut {
+      to { opacity: 0; transform: translateX(100%); }
+    }
+  </style>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ============================== HEADER ============================== -->
+  <header id="header">
+    <div class="header-logo">
+      MAV<span>ERICK</span> <small style="font-size:0.5em;color:var(--text-dim);letter-spacing:0.1em">AI COMMAND v1.0</small>
+    </div>
+    <div class="header-status">
+      <div class="status-dot"></div>
+      <span>SYSTEM ONLINE</span>
+      <span id="clock">--:--:--</span>
+      <span id="aircraft-count" style="color:var(--radar-green)">⬡ 0 A/C</span>
+    </div>
+  </header>
+
+  <!-- ============================== CHAT PANEL ============================== -->
+  <aside id="chat-panel">
+    <div class="panel-label">📡 MAVERICK COMMS CHANNEL</div>
+    <div id="chat-messages">
+      <div class="msg msg-ai">
+        Hey, I'm Maverick. What do you need? Ask me anything — I can search the web, generate images, track aircraft, clip videos, or just talk. Type below or hit the mic.
+      </div>
+    </div>
+    <div id="chat-input-area">
+      <input type="text" id="chat-input" placeholder="Type a command..." autocomplete="off" />
+      <button class="btn" onclick="sendMessage()">SEND</button>
+    </div>
+  </aside>
+
+  <!-- ============================== MAIN DISPLAY ============================== -->
+  <main id="main-display">
+    <div class="corner corner-tl"></div>
+    <div class="corner corner-tr"></div>
+    <div class="corner corner-bl"></div>
+    <div class="corner corner-br"></div>
+    <div id="display-content">
+      <div id="standby-screen">
+        <div class="maverick-logo-large">MAVERICK</div>
+        <div class="standby-sub">[ AWAITING COMMAND ]</div>
+        <div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--text-muted);margin-top:16px;line-height:2">
+          SAY "HEY MAVERICK" OR TYPE IN CHAT<br>
+          RADAR · IMAGE GEN · WEB SEARCH · VIDEO CLIPS
+        </div>
+      </div>
+      <img id="display-image" alt="Display" />
+    </div>
+    <div id="thinking-overlay">
+      <div class="thinking-ring"></div>
+      <div class="thinking-label">MAVERICK PROCESSING...</div>
+    </div>
+  </main>
+
+  <!-- ============================== SUBTITLE BAR ============================== -->
+  <section id="subtitle-bar">
+    <div id="speaking-animation">
+      <div class="wave-bar" style="height:8px"></div>
+      <div class="wave-bar" style="height:14px"></div>
+      <div class="wave-bar" style="height:20px"></div>
+      <div class="wave-bar" style="height:16px"></div>
+      <div class="wave-bar" style="height:10px"></div>
+    </div>
+    <div id="subtitle-text">
+      <span class="subtitle-speaker">MAVERICK</span>
+      System online. Ready for your command.
+    </div>
+  </section>
+
+  <!-- ============================== SIDEBAR ============================== -->
+  <aside id="sidebar">
+
+    <!-- Radar mini-map -->
+    <div id="radar-widget" onclick="openRadarModal()" title="Click to expand radar">
+      <div class="panel-label">🛰️ ADS-B RADAR — CLICK TO EXPAND</div>
+      <canvas id="radar-canvas" width="240" height="240"></canvas>
+      <div class="radar-label" id="radar-count-label">SCANNING...</div>
+    </div>
+
+    <!-- Mic + voice controls -->
+    <div class="sidebar-section">
+      <div class="panel-label">🎙️ VOICE</div>
+      <button id="mic-btn" onclick="toggleMic()">
+        <span class="mic-icon">🎤</span>
+        <span id="mic-label">HOLD TO SPEAK</span>
+      </button>
+      <div class="quick-btns" style="margin-top:8px">
+        <button class="quick-btn" onclick="quickCmd('generate an image of a tactical military base at night')">🖼️ GEN IMAGE</button>
+        <button class="quick-btn" onclick="quickCmd('search the web for latest aviation news')">🔍 WEB SEARCH</button>
+        <button class="quick-btn" onclick="quickCmd('show me all aircraft broadcasting right now over Iran')">✈️ IRAN A/C</button>
+        <button class="quick-btn" onclick="quickCmd('filter for military aircraft only')">🪖 MILITARY</button>
+        <button class="quick-btn" onclick="quickCmd('show me all USAF aircraft broadcasting')">🇺🇸 USAF</button>
+        <button class="quick-btn" onclick="quickCmd('list my recent video clips')">🎬 CLIPS</button>
+      </div>
+    </div>
+
+    <!-- System readout -->
+    <div id="system-readout">
+      <div class="panel-label">📊 SYSTEM</div>
+      <div class="ac-row"><span class="lbl">RADAR</span><span class="val" id="sys-radar">ONLINE</span></div>
+      <div class="ac-row"><span class="lbl">LLM</span><span class="val" id="sys-llm">READY</span></div>
+      <div class="ac-row"><span class="lbl">IMAGE GEN</span><span class="val">POLLINATIONS</span></div>
+      <div class="ac-row"><span class="lbl">STT</span><span class="val">BROWSER API</span></div>
+      <div class="ac-row"><span class="lbl">TTS</span><span class="val">BROWSER API</span></div>
+      <div class="ac-row"><span class="lbl">YOUTUBE</span><span class="val" id="sys-yt">CHECK /AUTH</span></div>
+    </div>
+
+  </aside>
+
+</div>
+
+<!-- ============================== RADAR MODAL ============================== -->
+<div id="radar-modal">
+  <div id="radar-modal-header">
+    <h2>🛰️ MAVERICK RADAR — LIVE ADS-B TRAFFIC</h2>
+    <button id="close-radar" onclick="closeRadarModal()">✕ CLOSE</button>
+  </div>
+  <div id="radar-filters">
+    <button class="filter-btn active" data-filter="all" onclick="setFilter('all', this)">ALL</button>
+    <button class="filter-btn" data-filter="military" onclick="setFilter('military', this)">MILITARY</button>
+    <button class="filter-btn" data-filter="jets" onclick="setFilter('jets', this)">JETS</button>
+    <button class="filter-btn" data-filter="drones" onclick="setFilter('drones', this)">DRONES</button>
+    <button class="filter-btn" data-filter="iriaf" onclick="setFilter('iriaf', this)">IRIAF</button>
+    <button class="filter-btn" data-filter="usaf" onclick="setFilter('usaf', this)">USAF</button>
+    <button class="filter-btn" data-filter="raf" onclick="setFilter('raf', this)">RAF</button>
+    <button class="filter-btn" data-filter="iran" onclick="setFilter('Iran', this)">🇮🇷 IRAN</button>
+    <button class="filter-btn" data-filter="usa" onclick="setFilter('United States', this)">🇺🇸 USA</button>
+    <button class="filter-btn" data-filter="uk" onclick="setFilter('United Kingdom', this)">🇬🇧 UK</button>
+  </div>
+  <canvas id="radar-fullscreen-canvas"></canvas>
+  <!-- Aircraft detail card -->
+  <div id="aircraft-detail">
+    <h3>AIRCRAFT DETAIL</h3>
+    <div id="aircraft-detail-rows"></div>
+  </div>
+</div>
+
+<!-- ============================== ALERT CONTAINER ============================== -->
+<div id="alerts"></div>
+
+<!-- ============================== JAVASCRIPT ============================== -->
+<script>
+// ===========================================================================
+// CONFIG
+// ===========================================================================
+const API = window.location.origin;  // Backend same origin or set explicitly
+let activeFilter = 'all';
+let aircraftData = [];
+let radarAnimFrame = null;
+let isMicActive = false;
+let speechRec = null;
+let isSpeaking = false;
+let currentSpeech = null;
+
+// ===========================================================================
+// CLOCK
+// ===========================================================================
+function updateClock() {
+  const now = new Date();
+  const utc = now.toISOString().slice(11, 19);
+  document.getElementById('clock').textContent = `UTC ${utc}`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ===========================================================================
+// ALERTS
+// ===========================================================================
+function showAlert(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `alert ${type}`;
+  el.textContent = msg;
+  document.getElementById('alerts').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+// ===========================================================================
+// SUBTITLES
+// ===========================================================================
+let subtitleTimeout = null;
+
+function showSubtitle(text) {
+  const el = document.getElementById('subtitle-text');
+  el.innerHTML = `<span class="subtitle-speaker">MAVERICK</span>${text}`;
+  el.classList.add('visible');
+  if (subtitleTimeout) clearTimeout(subtitleTimeout);
+  subtitleTimeout = setTimeout(() => el.classList.remove('visible'), Math.max(4000, text.length * 50));
+}
+
+// ===========================================================================
+// TTS — Browser Web Speech API
+// ===========================================================================
+function speak(text) {
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(text);
+    // Try to pick a deep male voice
+    const voices = window.speechSynthesis.getVoices();
+    const pref = voices.find(v => /male|guy|david|george/i.test(v.name)) || voices[0];
+    if (pref) utt.voice = pref;
+    utt.rate = 0.92;
+    utt.pitch = 0.85;
+
+    document.getElementById('speaking-animation').classList.add('active');
+    utt.onend = () => {
+      document.getElementById('speaking-animation').classList.remove('active');
+    };
+    window.speechSynthesis.speak(utt);
+    showSubtitle(text);
+  } else {
+    showSubtitle(text);
+  }
+}
+
+// ===========================================================================
+// CHAT
+// ===========================================================================
+let chatHistory = [];
+
+function addMessage(role, content) {
+  const msgs = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = `msg msg-${role === 'user' ? 'user' : 'ai'}`;
+  div.textContent = content;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  chatHistory.push({ role, content });
+}
+
+function setThinking(active) {
+  document.getElementById('thinking-overlay').classList.toggle('active', active);
+}
+
+async function sendMessage() {
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  addMessage('user', text);
+  await processCommand(text);
+}
+
+document.getElementById('chat-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') sendMessage();
+});
+
+async function processCommand(text) {
+  setThinking(true);
+  try {
+    const resp = await fetch(`${API}/api/chat/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: chatHistory.filter(m => m.role !== 'system') })
+    });
+
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let fullText = '';
+    let intentHandled = false;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const lines = decoder.decode(value).split('\n');
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = JSON.parse(line.slice(6));
+        if (data.type === 'intent' && !intentHandled) {
+          intentHandled = true;
+          handleIntent(data.intent, text);
+        } else if (data.type === 'text') {
+          fullText += data.delta;
+        }
+      }
+    }
+
+    if (fullText) {
+      addMessage('assistant', fullText);
+      speak(fullText.slice(0, 300)); // Speak first 300 chars
+    }
+  } catch (err) {
+    // Offline / demo fallback
+    const reply = getDemoReply(text);
+    addMessage('assistant', reply);
+    speak(reply.slice(0, 300));
+    handleIntentLocal(text);
+  } finally {
+    setThinking(false);
+  }
+}
+
+// ===========================================================================
+// INTENT HANDLING (maps intent string → tool action)
+// ===========================================================================
+function handleIntent(intent, userText) {
+  switch (intent) {
+    case 'image_generate': {
+      const prompt = userText.replace(/generate|create|draw|make|image|picture|photo|illustration/gi, '').trim();
+      generateImage(prompt || userText);
+      break;
+    }
+    case 'radar_open':
+    case 'radar_filter':
+      openRadarModal();
+      break;
+    case 'web_search': {
+      const q = userText.replace(/search|look up|find|google|browse|the web|for/gi, '').trim();
+      webSearch(q || userText);
+      break;
+    }
+    case 'clipping':
+      showAlert('Clipping tool: use /api/clipping/start to submit a job', 'info');
+      break;
+    case 'youtube_upload':
+      showAlert('YouTube: call /api/youtube/auth to connect your account', 'warn');
+      break;
+  }
+}
+
+function handleIntentLocal(text) {
+  const lower = text.toLowerCase();
+  if (/image|picture|draw|generate|create/i.test(lower)) {
+    const prompt = text.replace(/generate|create|draw|make|image|picture|an?|a\s+/gi, '').trim();
+    generateImage(prompt);
+  } else if (/map|radar|aircraft|plane|flight/i.test(lower)) {
+    openRadarModal();
+  } else if (/search|find|look up/i.test(lower)) {
+    webSearch(text.replace(/search|find|look up|for/gi, '').trim());
+  }
+}
+
+// ===========================================================================
+// IMAGE GENERATION
+// ===========================================================================
+function generateImage(prompt) {
+  const img = document.getElementById('display-image');
+  const standby = document.getElementById('standby-screen');
+  showAlert(`Generating: "${prompt.slice(0, 40)}..."`, 'info');
+
+  // Use Pollinations directly (no backend needed)
+  const encoded = encodeURIComponent(prompt);
+  const url = `https://image.pollinations.ai/prompt/${encoded}?width=1024&height=1024&model=flux&nologo=true&seed=${Date.now()}`;
+
+  img.style.display = 'none';
+  standby.style.display = 'none';
+  setThinking(true);
+
+  const tempImg = new Image();
+  tempImg.onload = () => {
+    img.src = url;
+    img.style.display = 'block';
+    setThinking(false);
+    showAlert('Image generated!', 'info');
+  };
+  tempImg.onerror = () => {
+    setThinking(false);
+    showAlert('Image generation failed', 'error');
+    standby.style.display = 'flex';
+  };
+  tempImg.src = url;
+}
+
+// ===========================================================================
+// WEB SEARCH — display results in chat
+// ===========================================================================
+async function webSearch(q) {
+  showAlert(`Searching: "${q}"...`, 'info');
+  try {
+    const resp = await fetch(`${API}/api/search/?q=${encodeURIComponent(q)}`);
+    const data = await resp.json();
+    const summary = data.abstract || data.answer || data.definition || 'No direct answer found.';
+    const links = (data.related || []).slice(0, 3).map(r => `• ${r.text}`).join('\n');
+    const msg = `Search results for "${q}":\n${summary}${links ? '\n\n' + links : ''}`;
+    addMessage('assistant', msg);
+    speak(summary.slice(0, 200));
+  } catch (e) {
+    addMessage('assistant', `Search unavailable (backend offline). Try connecting to the server.`);
+  }
+}
+
+// ===========================================================================
+// QUICK COMMANDS
+// ===========================================================================
+function quickCmd(cmd) {
+  document.getElementById('chat-input').value = cmd;
+  sendMessage();
+}
+
+// ===========================================================================
+// DEMO REPLIES (when backend offline)
+// ===========================================================================
+const demoReplies = [
+  "I got you. Running that query right now — hold tight.",
+  "On it. Processing your request. Give me a second.",
+  "Smart call. Let me pull that up for you right away.",
+  "Locked in. Here's what I'm seeing...",
+  "You know it. I'm already on that one.",
+];
+function getDemoReply(text) {
+  return demoReplies[Math.floor(Math.random() * demoReplies.length)] + ` (Backend offline — start the server to enable full responses)`;
+}
+
+// ===========================================================================
+// MIC / VOICE INPUT — Browser Speech Recognition
+// ===========================================================================
+function toggleMic() {
+  if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
+    showAlert('Voice not supported in this browser. Try Chrome.', 'warn');
+    return;
+  }
+
+  if (isMicActive) {
+    if (speechRec) speechRec.stop();
+    isMicActive = false;
+    document.getElementById('mic-btn').classList.remove('recording');
+    document.getElementById('mic-label').textContent = 'HOLD TO SPEAK';
+    return;
+  }
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  speechRec = new SR();
+  speechRec.continuous = false;
+  speechRec.interimResults = false;
+  speechRec.lang = 'en-US';
+
+  speechRec.onresult = (e) => {
+    const text = e.results[0][0].transcript;
+    document.getElementById('chat-input').value = text;
+    sendMessage();
+  };
+
+  speechRec.onerror = (e) => {
+    showAlert(`Mic error: ${e.error}`, 'error');
+  };
+
+  speechRec.onend = () => {
+    isMicActive = false;
+    document.getElementById('mic-btn').classList.remove('recording');
+    document.getElementById('mic-label').textContent = 'HOLD TO SPEAK';
+  };
+
+  speechRec.start();
+  isMicActive = true;
+  document.getElementById('mic-btn').classList.add('recording');
+  document.getElementById('mic-label').textContent = 'LISTENING...';
+  showAlert('Listening...', 'info');
+}
+
+// Wake word via continuous listening
+function startWakeWordListener() {
+  if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const wakeRec = new SR();
+  wakeRec.continuous = true;
+  wakeRec.interimResults = true;
+
+  wakeRec.onresult = (e) => {
+    const transcript = Array.from(e.results).map(r => r[0].transcript).join(' ').toLowerCase();
+    if (transcript.includes('maverick')) {
+      wakeRec.stop();
+      showAlert('"Hey Maverick" detected!', 'info');
+      speak('Yeah? What do you need?');
+      setTimeout(() => toggleMic(), 1500);
+      setTimeout(() => startWakeWordListener(), 5000); // Restart after interaction
+    }
+  };
+
+  wakeRec.onerror = () => {}; // Silently restart
+  wakeRec.onend = () => setTimeout(() => startWakeWordListener(), 500);
+
+  try { wakeRec.start(); } catch(e) {}
+}
+
+// Start wake word listener after user interaction
+document.addEventListener('click', () => {
+  if (!window._wakeStarted) {
+    window._wakeStarted = true;
+    startWakeWordListener();
+  }
+}, { once: true });
+
+// ===========================================================================
+// RADAR — Mini Canvas Renderer
+// ===========================================================================
+const miniCanvas = document.getElementById('radar-canvas');
+const miniCtx = miniCanvas.getContext('2d');
+let radarAngle = 0;
+let miniAircraft = [];
+
+function drawMiniRadar() {
+  const W = miniCanvas.width;
+  const H = miniCanvas.height;
+  const cx = W / 2, cy = H / 2, r = W / 2 - 4;
+
+  miniCtx.clearRect(0, 0, W, H);
+
+  // Background
+  miniCtx.fillStyle = '#001a08';
+  miniCtx.beginPath();
+  miniCtx.arc(cx, cy, r, 0, Math.PI * 2);
+  miniCtx.fill();
+
+  // Rings
+  for (let i = 1; i <= 4; i++) {
+    miniCtx.strokeStyle = `rgba(0,255,136,${0.08 + i * 0.03})`;
+    miniCtx.lineWidth = 0.5;
+    miniCtx.beginPath();
+    miniCtx.arc(cx, cy, (r / 4) * i, 0, Math.PI * 2);
+    miniCtx.stroke();
+  }
+
+  // Cross hairs
+  miniCtx.strokeStyle = 'rgba(0,255,136,0.15)';
+  miniCtx.lineWidth = 0.5;
+  miniCtx.beginPath();
+  miniCtx.moveTo(cx - r, cy); miniCtx.lineTo(cx + r, cy);
+  miniCtx.moveTo(cx, cy - r); miniCtx.lineTo(cx, cy + r);
+  miniCtx.stroke();
+
+  // Sweep
+  const gradient = miniCtx.createConicalGradient ?
+    null : null; // fallback below
+  radarAngle += 0.03;
+  const sweepLen = Math.PI / 3;
+  for (let i = 0; i < 20; i++) {
+    const a = radarAngle - (sweepLen * i / 20);
+    const alpha = 0.25 * (1 - i / 20);
+    miniCtx.strokeStyle = `rgba(0,255,136,${alpha})`;
+    miniCtx.lineWidth = 2;
+    miniCtx.beginPath();
+    miniCtx.moveTo(cx, cy);
+    miniCtx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    miniCtx.stroke();
+  }
+
+  // Aircraft dots
+  miniAircraft.slice(0, 30).forEach(ac => {
+    if (!ac.latitude || !ac.longitude) return;
+    // Map lat/lon to canvas coords (rough equirectangular)
+    const dx = ((ac.longitude + 180) / 360 * W) - cx;
+    const dy = (((90 - ac.latitude) / 180) * H) - cy;
+    // Scale to fit in radar circle
+    const scale = r / 180;
+    const px = cx + dx * scale * 0.4;
+    const py = cy + dy * scale * 0.4;
+
+    miniCtx.fillStyle = '#00ff88';
+    miniCtx.shadowBlur = 4;
+    miniCtx.shadowColor = '#00ff88';
+    miniCtx.beginPath();
+    miniCtx.arc(px, py, 2, 0, Math.PI * 2);
+    miniCtx.fill();
+    miniCtx.shadowBlur = 0;
+  });
+
+  // Border
+  miniCtx.strokeStyle = 'rgba(0,255,136,0.4)';
+  miniCtx.lineWidth = 1;
+  miniCtx.beginPath();
+  miniCtx.arc(cx, cy, r, 0, Math.PI * 2);
+  miniCtx.stroke();
+
+  radarAnimFrame = requestAnimationFrame(drawMiniRadar);
+}
+drawMiniRadar();
+
+// ===========================================================================
+// ADS-B DATA FETCH
+// ===========================================================================
+async function fetchAircraft() {
+  try {
+    const resp = await fetch(`${API}/api/radar/aircraft`);
+    if (!resp.ok) throw new Error('API offline');
+    const data = await resp.json();
+    miniAircraft = data.aircraft || [];
+    document.getElementById('aircraft-count').textContent = `⬡ ${miniAircraft.length} A/C`;
+    document.getElementById('radar-count-label').textContent = `${miniAircraft.length} AIRCRAFT LIVE`;
+    // Redraw fullscreen if open
+    if (document.getElementById('radar-modal').classList.contains('open')) {
+      drawFullRadar();
+    }
+  } catch (e) {
+    document.getElementById('sys-radar').textContent = 'OFFLINE';
+    document.getElementById('sys-radar').style.color = 'var(--red-alert)';
+    // Use demo data for display
+    miniAircraft = generateDemoAircraft();
+    document.getElementById('radar-count-label').textContent = `DEMO MODE`;
+  }
+}
+
+function generateDemoAircraft() {
+  return Array.from({ length: 15 }, (_, i) => ({
+    icao24: `demo${i}`,
+    callsign: `DEMO${100 + i}`,
+    origin_country: ['Iran', 'United States', 'United Kingdom', 'Germany'][i % 4],
+    latitude: (Math.random() - 0.5) * 80 + 35,
+    longitude: (Math.random() - 0.5) * 100 + 45,
+    altitude: Math.random() * 12000 + 1000,
+    velocity: Math.random() * 250 + 100,
+    true_track: Math.random() * 360,
+    on_ground: false,
+  }));
+}
+
+setInterval(fetchAircraft, 15000);
+fetchAircraft();
+
+// ===========================================================================
+// FULLSCREEN RADAR
+// ===========================================================================
+const fullCanvas = document.getElementById('radar-fullscreen-canvas');
+const fullCtx = fullCanvas.getContext('2d');
+let fullRadarAngle = 0;
+let fullRadarFrame = null;
+
+function openRadarModal() {
+  document.getElementById('radar-modal').classList.add('open');
+  resizeFullCanvas();
+  drawFullRadar();
+}
+
+function closeRadarModal() {
+  document.getElementById('radar-modal').classList.remove('open');
+  if (fullRadarFrame) { cancelAnimationFrame(fullRadarFrame); fullRadarFrame = null; }
+}
+
+function resizeFullCanvas() {
+  fullCanvas.width = fullCanvas.clientWidth;
+  fullCanvas.height = fullCanvas.clientHeight;
+}
+
+window.addEventListener('resize', () => {
+  if (document.getElementById('radar-modal').classList.contains('open')) {
+    resizeFullCanvas();
+  }
+});
+
+function setFilter(filter, btn) {
+  activeFilter = filter;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function filterAircraft(list) {
+  if (activeFilter === 'all') return list;
+  return list.filter(ac => {
+    const country = (ac.origin_country || '').toLowerCase();
+    const callsign = (ac.callsign || '').toLowerCase();
+    switch (activeFilter) {
+      case 'military': return /[A-Z]{2}[0-9]{4}|rch|af[0-9]|usaf|raf|iriaf/i.test(callsign);
+      case 'jets':     return (ac.velocity || 0) > 150;
+      case 'drones':   return /uav|drone|mq|rq/i.test(callsign);
+      case 'iriaf':    return country.includes('iran') && /ir[0-9]|iriaf/i.test(callsign);
+      case 'usaf':     return country.includes('united states') && /[A-Z]{3}[0-9]/i.test(callsign);
+      case 'raf':      return country.includes('united kingdom') && /raf|[A-Z]{3}[0-9]/i.test(callsign);
+      default:         return country.includes(activeFilter.toLowerCase());
+    }
+  });
+}
+
+function latlonToCanvas(lat, lon) {
+  const W = fullCanvas.width;
+  const H = fullCanvas.height;
+  const x = (lon + 180) / 360 * W;
+  const y = (90 - lat) / 180 * H;
+  return [x, y];
+}
+
+function drawFullRadar() {
+  if (fullRadarFrame) cancelAnimationFrame(fullRadarFrame);
+
+  function frame() {
+    const W = fullCanvas.width;
+    const H = fullCanvas.height;
+    fullCtx.fillStyle = 'rgba(0,5,10,0.3)';
+    fullCtx.fillRect(0, 0, W, H);
+
+    // Grid lines (longitude/latitude)
+    fullCtx.strokeStyle = 'rgba(0,212,255,0.05)';
+    fullCtx.lineWidth = 0.5;
+    for (let lon = -180; lon <= 180; lon += 30) {
+      const x = (lon + 180) / 360 * W;
+      fullCtx.beginPath();
+      fullCtx.moveTo(x, 0); fullCtx.lineTo(x, H);
+      fullCtx.stroke();
+    }
+    for (let lat = -90; lat <= 90; lat += 30) {
+      const y = (90 - lat) / 180 * H;
+      fullCtx.beginPath();
+      fullCtx.moveTo(0, y); fullCtx.lineTo(W, y);
+      fullCtx.stroke();
+    }
+
+    // Aircraft
+    const visible = filterAircraft(miniAircraft);
+    visible.forEach(ac => {
+      if (!ac.latitude || !ac.longitude) return;
+      const [x, y] = latlonToCanvas(ac.latitude, ac.longitude);
+      const heading = (ac.true_track || 0) * Math.PI / 180;
+
+      fullCtx.save();
+      fullCtx.translate(x, y);
+      fullCtx.rotate(heading);
+
+      // Aircraft icon (arrow shape)
+      fullCtx.fillStyle = '#00ff88';
+      fullCtx.shadowBlur = 8;
+      fullCtx.shadowColor = '#00ff88';
+      fullCtx.beginPath();
+      fullCtx.moveTo(0, -8);
+      fullCtx.lineTo(4, 6);
+      fullCtx.lineTo(0, 3);
+      fullCtx.lineTo(-4, 6);
+      fullCtx.closePath();
+      fullCtx.fill();
+      fullCtx.shadowBlur = 0;
+      fullCtx.restore();
+
+      // Callsign label
+      fullCtx.fillStyle = 'rgba(0,255,136,0.7)';
+      fullCtx.font = '9px Share Tech Mono, monospace';
+      fullCtx.fillText(ac.callsign || ac.icao24, x + 8, y - 4);
+    });
+
+    // Sweep line
+    fullRadarAngle += 0.005;
+    const cx = W / 2, cy = H / 2;
+    const sweepR = Math.max(W, H);
+    for (let i = 0; i < 30; i++) {
+      const a = fullRadarAngle - (Math.PI / 4) * (i / 30);
+      fullCtx.strokeStyle = `rgba(0,255,136,${0.15 * (1 - i / 30)})`;
+      fullCtx.lineWidth = 1;
+      fullCtx.beginPath();
+      fullCtx.moveTo(cx, cy);
+      fullCtx.lineTo(cx + Math.cos(a) * sweepR, cy + Math.sin(a) * sweepR);
+      fullCtx.stroke();
+    }
+
+    fullRadarFrame = requestAnimationFrame(frame);
+  }
+
+  fullCtx.fillStyle = '#000';
+  fullCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
+  frame();
+
+  // Click aircraft
+  fullCanvas.onclick = (e) => {
+    const rect = fullCanvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    const clicked = filterAircraft(miniAircraft).find(ac => {
+      if (!ac.latitude || !ac.longitude) return false;
+      const [x, y] = latlonToCanvas(ac.latitude, ac.longitude);
+      return Math.hypot(x - mx, y - my) < 16;
+    });
+
+    if (clicked) showAircraftDetail(clicked);
+  };
+}
+
+function showAircraftDetail(ac) {
+  const rows = [
+    ['CALLSIGN',  ac.callsign  || 'N/A'],
+    ['ICAO24',    ac.icao24    || 'N/A'],
+    ['COUNTRY',   ac.origin_country || 'N/A'],
+    ['ALTITUDE',  ac.altitude ? `${Math.round(ac.altitude)}m` : 'N/A'],
+    ['SPEED',     ac.velocity  ? `${Math.round(ac.velocity * 1.944)} kt` : 'N/A'],
+    ['HEADING',   ac.true_track ? `${Math.round(ac.true_track)}°` : 'N/A'],
+    ['ON GROUND', ac.on_ground ? 'YES' : 'NO'],
+  ];
+  const html = rows.map(([l, v]) =>
+    `<div class="ac-row"><span class="lbl">${l}</span><span class="val">${v}</span></div>`
+  ).join('');
+  document.getElementById('aircraft-detail-rows').innerHTML = html;
+  document.getElementById('aircraft-detail').classList.add('open');
+
+  // Ask Maverick to explain this aircraft
+  const cmd = `Explain the aircraft with callsign ${ac.callsign || ac.icao24} from ${ac.origin_country || 'unknown country'}`;
+  addMessage('user', cmd);
+  processCommand(cmd);
+}
+
+// ===========================================================================
+// BOOT SEQUENCE
+// ===========================================================================
+async function boot() {
+  const bootMsgs = [
+    'Initializing Maverick AI v1.0...',
+    'Loading personality matrix...',
+    'ADS-B radar online...',
+    'Image generation engine ready...',
+    'Voice interface standby...',
+    'All systems nominal. Welcome.',
+  ];
+  for (const msg of bootMsgs) {
+    showSubtitle(msg);
+    await new Promise(r => setTimeout(r, 800));
+  }
+  document.getElementById('subtitle-text').classList.add('visible');
+  document.getElementById('subtitle-text').innerHTML =
+    `<span class="subtitle-speaker">MAVERICK</span>Hey. Systems online. What do you need?`;
+  speak('Hey. Systems online. What do you need?');
+}
+
+window.addEventListener('load', boot);
+</script>
+</body>
+</html>

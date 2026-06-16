@@ -1,0 +1,39 @@
+# Caddyfile — Reverse proxy for mavericktool.ai.ir
+# Install Caddy: https://caddyserver.com/docs/install
+# Place this file at /etc/caddy/Caddyfile
+# Run: sudo systemctl reload caddy
+
+mavericktool.ai.ir {
+    # Serve the backend API + static frontend
+    reverse_proxy localhost:8000
+
+    # Auto HTTPS via Let's Encrypt (Caddy handles this automatically)
+    # Just make sure port 443 and 80 are open
+
+    # Optional: serve frontend directly as static files
+    # handle /api/* {
+    #     reverse_proxy localhost:8000
+    # }
+    # handle {
+    #     root * /path/to/maverick/frontend
+    #     file_server
+    # }
+
+    # Security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+    }
+
+    # CORS for API
+    @api path /api/*
+    header @api Access-Control-Allow-Origin *
+    header @api Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+
+    log {
+        output file /var/log/caddy/maverick.log
+        format json
+    }
+}
